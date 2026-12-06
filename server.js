@@ -24,6 +24,7 @@ const aiClient = new OpenAI({
 });
 
 const app = express();
+app.set('trust proxy', 1); // <--- ДОБАВЛЕНА ЭТА СТРОЧКА (доверяем прокси Render)
 const port = Number(process.env.PORT || 3000);
 const saltRounds = 10;
 
