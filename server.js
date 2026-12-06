@@ -380,7 +380,7 @@ app.use((err, req, res, next) => {
 });
 
 // Запуск
-app.listen(port, process.env.HOST || '127.0.0.1', () => {
+app.listen(port, '0.0.0.0', () => {
     console.log(`╔═══════════════════════════════════════════════╗`);
     console.log(`║    🚀 CyberInterview AI Server v4.5.0        ║`);
     console.log(`║    📍 http://localhost:${port}                ║`);
