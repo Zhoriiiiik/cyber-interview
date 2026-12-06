@@ -9,14 +9,14 @@
         "setup": "npm install && echo 'Зависимости установлены'"
     },
     "dependencies": {
+        "@libsql/client": "^0.18.0",
         "axios": "^1.16.0",
         "bcrypt": "^5.1.1",
         "cors": "^2.8.5",
         "express": "^4.18.2",
         "form-data": "^4.0.5",
         "multer": "^2.1.1",
-        "openai": "^7.59.0",
-        "sqlite3": "^5.1.6"
+        "openai": "^7.59.0"
     },
     "keywords": [
         "cybersecurity",
