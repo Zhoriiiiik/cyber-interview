@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CyberInterview AI | Тренажер собеседований по кибербезопасности</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cream: {
+                            50: '#FBF9F5',
+                            100: '#FAF7F2',
+                            200: '#F0EAE0',
+                            300: '#E5DDD2'
+                        },
+                        sage: {
+                            50: '#F0F5F2',
+                            100: '#DCE7E1',
+                            200: '#B8D0C4',
+                            300: '#A3BFB0',
+                            400: '#7FA99B',
+                            500: '#6B9486',
+                            600: '#587A6E',
+                            700: '#456055'
+                        },
+                        lavender: {
+                            50: '#F4F0FA',
+                            100: '#E6DEF3',
+                            200: '#D3C6EA',
+                            300: '#C8B6E2',
+                            400: '#B4A7D6',
+                            500: '#9B87C5',
+                            600: '#7F6BA8',
+                            700: '#655387'
+                        },
+                        rose: {
+                            50: '#FAF2F2',
+                            100: '#F2DFDF',
+                            200: '#E6C5C5',
+                            300: '#D4A5A5',
+                            400: '#C48F8F',
+                            500: '#A97575',
+                            600: '#8B5F5F'
+                        },
+                        ink: '#4A4540',
+                        mute: '#8A7E72',
+                        // Переопределяем стандартные палитры, чтобы старый app.js
+                        // тоже стал пастельным без немедленной правки
+                        blue: {
+                            50: '#F0F5F2', 100: '#DCE7E1', 200: '#B8D0C4',
+                            300: '#A3BFB0', 400: '#7FA99B', 500: '#6B9486',
+                            600: '#587A6E', 700: '#456055', 800: '#344840', 900: '#26332D'
+                        },
+                        indigo: {
+                            50: '#F4F0FA', 100: '#E6DEF3', 200: '#D3C6EA',
+                            300: '#C8B6E2', 400: '#B4A7D6', 500: '#9B87C5',
+                            600: '#7F6BA8', 700: '#655387'
+                        },
+                        sky: {
+                            50: '#FAF2F2', 100: '#F2DFDF', 200: '#E6C5C5',
+                            300: '#D4A5A5', 400: '#C48F8F', 500: '#A97575',
+                            600: '#8B5F5F', 700: '#6D4A4A'
+                        },
+                        cyan: {
+                            50: '#F0F6F5', 100: '#DCEAE8', 200: '#B8D4D0',
+                            500: '#7FA9A3', 600: '#688C87', 700: '#4F6D69'
+                        },
+                        emerald: {
+                            50: '#F0F5F2', 100: '#DCE7E1', 200: '#B8D0C4',
+                            500: '#6B9486', 600: '#587A6E', 700: '#456055'
+                        },
+                        red: {
+                            50: '#FAF2F2', 100: '#F2DFDF', 200: '#E6C5C5',
+                            300: '#D4A5A5', 500: '#C48F8F', 600: '#A97575'
+                        },
+                        gray: {
+                            50: '#FBF9F5', 100: '#F0EAE0', 200: '#E5DDD2',
+                            300: '#C9BEB0', 400: '#A89989', 500: '#8A7E72',
+                            600: '#6B6158', 700: '#4A4540', 800: '#3A3530', 900: '#2A2622'
+                        },
+                        slate: {
+                            50: '#F5F3F0', 100: '#E8E4DE', 200: '#D2CCC3',
+                            500: '#8A7E72', 600: '#6B6158', 700: '#4A4540'
+                        },
+                        violet: {
+                            50: '#F4F0FA', 100: '#E6DEF3', 200: '#D3C6EA',
+                            500: '#9B87C5', 600: '#7F6BA8', 700: '#655387'
+                        },
+                        yellow: {
+                            50: '#FAF5E8', 100: '#F2E8CC', 200: '#E6D9A8',
+                            500: '#C4B078', 600: '#A89360'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Manrope', 'system-ui', '-apple-system', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-cream-100 text-ink antialiased font-sans">
+    <div class="pastel-blob pastel-blob--sage"></div>
+    <div class="pastel-blob pastel-blob--lavender"></div>
+    <div class="pastel-blob pastel-blob--rose"></div>
+    <div id="app"></div>
+    <script src="questions.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
