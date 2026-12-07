@@ -15,6 +15,7 @@ let state = {
         totalInterviews: 0, totalQuestions: 0, averageScore: 0, totalTime: 0,
         xp: 0, rank: 'Script Kiddie', achievements: [], dailyQuizDone: false, lastQuizDate: null
     },
+    leaderboard: [],
     resultsFilter: 'all',
     quizState: { currentQuestion: 0, score: 0, answers: [], isFinished: false, topicId: null },
     subQuizState: { isOpen: false, title: '', questions: [], currentQuestion: 0, score: 0, isFinished: false, sourceQuestion: '' },
@@ -124,22 +125,47 @@ function addXP(amount, reason) {
     }
 }
 
-// ============ ПЕРСИСТЕНЦИЯ ============
-function loadUserProgress() {
+// ============ ПЕРСИСТЕНЦИЯ (БАЗА ДАННЫХ) ============
+async function loadUserProgress() {
     if (!state.userId) return;
-    const saved = localStorage.getItem('progress_' + state.userId);
-    if (saved) {
-        try {
-            const parsed = JSON.parse(saved);
-            state.userProgress = { ...state.userProgress, ...parsed };
-            if (!Array.isArray(state.userProgress.answers)) state.userProgress.answers = [];
-            if (!Array.isArray(state.userProgress.activity)) state.userProgress.activity = [];
-            if (!state.userProgress.topicScores || typeof state.userProgress.topicScores !== 'object') state.userProgress.topicScores = {};
-            if (state.userProgress.xp === undefined) state.userProgress.xp = 0;
-            if (state.userProgress.activity.length > 0 && state.userProgress.answers.length === 0) migrateFromActivity();
-        } catch (e) {}
-    }
+    try {
+        const res = await fetch('/api/progress');
+        if (res.ok) {
+            const data = await res.json();
+            if (data) {
+                state.userProgress = { ...state.userProgress, ...data };
+                if (!Array.isArray(state.userProgress.answers)) state.userProgress.answers = [];
+                if (!Array.isArray(state.userProgress.activity)) state.userProgress.activity = [];
+                if (!state.userProgress.topicScores || typeof state.userProgress.topicScores !== 'object') state.userProgress.topicScores = {};
+                if (state.userProgress.xp === undefined) state.userProgress.xp = 0;
+                if (state.userProgress.activity.length > 0 && state.userProgress.answers.length === 0) migrateFromActivity();
+            }
+        }
+    } catch (e) { console.error('Ошибка загрузки прогресса:', e); }
 }
+
+function saveUserProgress() { 
+    if (!state.userId) return; 
+    fetch('/api/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.userProgress)
+    }).then(() => {
+        // Обновляем таблицу лидеров, если мы на главной странице
+        if (state.currentPage === 'home') loadLeaderboard();
+    }).catch(e => console.error('Ошибка сохранения прогресса:', e));
+}
+
+async function loadLeaderboard() {
+    try {
+        const res = await fetch('/api/leaderboard');
+        if (res.ok) {
+            state.leaderboard = await res.json();
+            if (state.currentPage === 'home') renderApp();
+        }
+    } catch (e) { console.error('Ошибка загрузки лидерборда:', e); }
+}
+
 function migrateFromActivity() {
     const activity = state.userProgress.activity || []; if (activity.length === 0) return;
     const sorted = [...activity].sort((a, b) => (a.date || 0) - (b.date || 0));
@@ -160,7 +186,7 @@ function migrateFromActivity() {
     }));
     saveUserProgress(); syncUserStats();
 }
-function saveUserProgress() { if (state.userId) localStorage.setItem('progress_' + state.userId, JSON.stringify(state.userProgress)); }
+
 function syncUserStats() {
     state.userStats = {
         completedInterviews: state.userProgress.totalInterviews || 0,
@@ -276,12 +302,27 @@ async function login(username, password) {
 }
 
 // ============ ДОСТИЖЕНИЯ ============
-function loadAchievements() {
+async function loadAchievements() {
     state.achievements = { unlocked: [], stats: { totalInterviews: 0, totalQuestions: 0, topicsCompleted: [], bestScores: [], perfectScores: 0, quizRecord: 0 } };
-    const saved = state.userId ? localStorage.getItem('achievements_' + state.userId) : null;
-    if (saved) { try { state.achievements = { ...state.achievements, ...JSON.parse(saved) }; } catch (e) {} }
+    if (!state.userId) return;
+    try {
+        const res = await fetch('/api/achievements');
+        if (res.ok) {
+            const data = await res.json();
+            if (data) state.achievements = { ...state.achievements, ...data };
+        }
+    } catch (e) { console.error('Ошибка загрузки достижений:', e); }
 }
-function saveAchievements() { if (state.userId) localStorage.setItem('achievements_' + state.userId, JSON.stringify(state.achievements)); }
+
+function saveAchievements() { 
+    if (!state.userId) return;
+    fetch('/api/achievements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.achievements)
+    }).catch(e => console.error('Ошибка сохранения достижений:', e));
+}
+
 function checkAndUnlockAchievements() {
     const newlyUnlocked = [];
     achievementsList.forEach(ach => {
@@ -352,24 +393,16 @@ function startInterviewFromQuiz() {
 
 // ============ ТАБЛИЦА ЛИДЕРОВ ============
 function renderLeaderboard() {
-    // Демонстрационные игроки (не реальные пользователи)
-    const bots = [
-        { name: 'Neo', xp: 4500, rank: getRank(4500) },
-        { name: 'Trinity', xp: 3800, rank: getRank(3800) },
-        { name: 'Morpheus', xp: 2900, rank: getRank(2900) },
-        { name: 'Cipher', xp: 1800, rank: getRank(1800) },
-        { name: 'Tank', xp: 900, rank: getRank(900) },
-        { name: 'Dozer', xp: 400, rank: getRank(400) },
-        { name: 'Mouse', xp: 150, rank: getRank(150) }
-    ];
+    const allPlayers = state.leaderboard || [];
     
-    const me = { name: state.currentUser || 'Вы', xp: state.userProgress.xp || 0, rank: getRank(state.userProgress.xp || 0), isMe: true };
-    const allPlayers = [...bots, me].sort((a, b) => b.xp - a.xp);
+    if (allPlayers.length === 0) {
+        return `<div class="cyber-card p-5 text-center text-mute text-sm">Загрузка таблицы лидеров...</div>`;
+    }
     
     return `
         <div class="cyber-card p-5">
             <div class="flex items-center justify-between mb-4">
-                <h3 class="font-bold text-ink flex items-center"><i class="fas fa-crown text-yellow-500 mr-2"></i>Таблица лидеров (демо)</h3>
+                <h3 class="font-bold text-ink flex items-center"><i class="fas fa-crown text-yellow-500 mr-2"></i>Таблица лидеров (Топ-10)</h3>
             </div>
             <table class="leaderboard-table">
                 <thead>
@@ -382,18 +415,20 @@ function renderLeaderboard() {
                 </thead>
                 <tbody>
                     ${allPlayers.map((p, i) => {
+                        const isMe = p.username === state.currentUser;
+                        const rank = getRank(p.xp || 0);
                         let rankClass = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
                         return `
-                            <tr class="${p.isMe ? 'me' : ''}">
+                            <tr class="${isMe ? 'me' : ''}">
                                 <td class="lb-rank ${rankClass}">${i + 1}</td>
                                 <td>
                                     <div class="lb-user">
-                                        <div class="lb-avatar" style="background: ${p.isMe ? 'var(--sage-400)' : 'var(--lav-400)'}">${escapeHtml(p.name.charAt(0).toUpperCase())}</div>
-                                        <span>${escapeHtml(p.name)}</span>
+                                        <div class="lb-avatar" style="background: ${isMe ? 'var(--sage-400)' : 'var(--lav-400)'}">${escapeHtml(p.username.charAt(0).toUpperCase())}</div>
+                                        <span>${escapeHtml(p.username)} ${isMe ? '(Вы)' : ''}</span>
                                     </div>
                                 </td>
-                                <td><span class="rank-badge ${p.rank.bg} ${p.rank.color}" style="font-size:11px; padding:2px 6px;">${p.rank.name}</span></td>
-                                <td class="lb-xp">${p.xp}</td>
+                                <td><span class="rank-badge ${rank.bg} ${rank.color}" style="font-size:11px; padding:2px 6px;">${rank.name}</span></td>
+                                <td class="lb-xp">${p.xp || 0}</td>
                             </tr>
                         `;
                     }).join('')}
@@ -658,6 +693,10 @@ function renderHomePage() {
     ensureHomeState();
     const userName = state.currentUser || 'друг';
     const streak = state.userProgress.streak || 0;
+    
+    // Если лидерборд пустой, запускаем загрузку (чтобы не было пустого экрана)
+    if (state.leaderboard.length === 0) loadLeaderboard();
+
     return `
         <div class="fade-in w-full px-4 xl:px-6 2xl:px-8 py-6">
             <div class="hero-greeting mb-6">
@@ -890,6 +929,20 @@ function renderInterviewPage() {
     const topicQuestions = state.currentTopicQuestions;
     const currentQ = topicQuestions[state.currentQuestion];
 
+    // ⬇⬇⬇ НОВЫЙ БЛОК: подсказки для экзамена ⬇⬇⬇
+    const hintHtml = (typeof examHints !== 'undefined' && examHints[currentQ.text]) ? `
+        <details class="hint-block mb-6" open>
+            <summary class="cursor-pointer font-semibold text-ink flex items-center gap-2">
+                <i class="fas fa-lightbulb text-yellow-500"></i>
+                Что не забыть упомянуть (подсказка)
+            </summary>
+            <ul class="mt-3 space-y-1.5 text-sm text-mute list-disc list-inside">
+                ${examHints[currentQ.text].map(h => `<li>${escapeHtml(h)}</li>`).join('')}
+            </ul>
+        </details>
+    ` : '';
+    // ⬆⬆⬆ КОНЕЦ БЛОКА ПОДСКАЗОК ⬆⬆⬆
+
     const feedbackHtml = state.currentFeedback ? `
         <div class="cyber-card p-5 border-l-4 ${state.currentFeedback.score >= 80 ? 'border-sage-400' : state.currentFeedback.score >= 60 ? 'border-yellow-500' : 'border-rose-400'}">
             <div class="flex items-center justify-between mb-3">
@@ -960,6 +1013,8 @@ function renderInterviewPage() {
                     </div>
                 </div>
                 <div class="bg-cream-50 rounded-lg p-6 mb-6 border border-cream-200"><p class="text-lg text-ink leading-relaxed">${currentQ.text}</p></div>
+
+                ${hintHtml}
 
                 <div class="grid lg:grid-cols-2 gap-6">
                     <div class="space-y-6">
@@ -1336,7 +1391,13 @@ async function handleLogin(e) {
     const errorDiv = document.getElementById('loginError');
     if (result.success) {
         state.isAuthenticated = true; state.currentUser = result.data.username; state.userId = result.data.userId;
-        loadUserProgress(); updateStreak(); syncUserStats(); loadAchievements(); ensureHomeState();
+        
+        // Асинхронно загружаем прогресс и достижения
+        await loadUserProgress();
+        await loadAchievements();
+        await loadLeaderboard();
+        
+        updateStreak(); syncUserStats(); ensureHomeState();
         checkAndUnlockAchievements(); // Проверить ачивки на входе
         navigate('home');
     } else {
@@ -1360,9 +1421,17 @@ async function handleRegister(e) {
 function logout() {
     fetch('/api/logout', { method: 'POST' }).catch(() => {});
     cleanupRecording();
+    
+    // Очищаем старый кэш из localStorage на всякий случай
+    if (state.userId) {
+        localStorage.removeItem('progress_' + state.userId);
+        localStorage.removeItem('achievements_' + state.userId);
+    }
+
     state.isAuthenticated = false; state.currentUser = null; state.userId = null; state.isRecording = false; state.isTranscribing = false;
     state.homeState = { miniQuiz: { questions: [], answers: [], currentIdx: 0, score: 0, isComplete: false }, searchQuery: '' };
     state.userProgress = { topicScores: {}, activity: [], answers: [], streak: 0, lastActiveDate: null, totalInterviews: 0, totalQuestions: 0, averageScore: 0, totalTime: 0, xp: 0, rank: 'Script Kiddie', dailyQuizDone: false, lastQuizDate: null };
+    state.leaderboard = [];
     state.resultsFilter = 'all';
     state.subQuizState.isOpen = false;
     state.achievements = { unlocked: [], stats: { totalInterviews: 0, totalQuestions: 0, topicsCompleted: [], bestScores: [], perfectScores: 0, quizRecord: 0 } };
@@ -1402,8 +1471,38 @@ function renderApp() {
     }
 }
 
+// ============ АВТОРИЗАЦИЯ ПРИ ЗАГРУЗКЕ ============
+async function checkAuth() {
+    try {
+        const res = await fetch('/api/profile');
+        if (res.ok) {
+            const data = await res.json();
+            state.isAuthenticated = true;
+            state.currentUser = data.username;
+            state.userId = data.id;
+            
+            await loadUserProgress();
+            await loadAchievements();
+            await loadLeaderboard();
+            
+            updateStreak();
+            syncUserStats();
+            ensureHomeState();
+            checkAndUnlockAchievements();
+            return true;
+        }
+    } catch (e) { 
+        console.log('Нет активной сессии'); 
+    }
+    return false;
+}
+
 // ============ ИНИЦИАЛИЗАЦИЯ ============
-window.onload = function() {
+window.onload = async function() {
+    // 1. Проверяем сессию на сервере
+    await checkAuth();
+
+    // 2. Обработка кнопок "Назад/Вперед" в браузере
     window.onpopstate = function(event) {
         if (event.state) {
             cleanupRecording(); state.isRecording = false; state.isTranscribing = false;
@@ -1419,9 +1518,12 @@ window.onload = function() {
             renderApp();
         }
     };
+
+    // 3. Восстановление страницы из хэша (если пользователь обновил страницу)
     const hash = window.location.hash.substring(1);
     const hashParts = hash.split('/');
     const page = hashParts[0]; const topic = hashParts[1];
+    
     if (page === 'register') navigate('register');
     else if (page === 'home') navigate(state.isAuthenticated ? 'home' : 'login');
     else if (page === 'topics') navigate(state.isAuthenticated ? 'topics' : 'login');
@@ -1429,7 +1531,7 @@ window.onload = function() {
     else if (page === 'results') navigate(state.isAuthenticated ? 'results' : 'login');
     else if (page === 'profile') navigate(state.isAuthenticated ? 'profile' : 'login');
     else if (page === 'interview' && topic && state.isAuthenticated) startInterview(topic);
-    else navigate('login');
+    else navigate(state.isAuthenticated ? 'home' : 'login'); // По умолчанию на главную или логин
 };
 
 // ============ ЭКСПОРТ ============
