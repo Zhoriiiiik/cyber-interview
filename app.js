@@ -158,7 +158,8 @@ function saveUserProgress() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.userProgress)
     }).then(() => {
-        // Обновляем таблицу лидеров, если мы на главной странице
+        // Обновляем таблицу лидеров, если мы на главной странице, 
+        // ТОЛЬКО ПОСЛЕ того как сервер подтвердит сохранение.
         if (state.currentPage === 'home') loadLeaderboard();
     }).catch(e => console.error('Ошибка сохранения прогресса:', e));
 }
@@ -700,9 +701,6 @@ function renderHomePage() {
     ensureHomeState();
     const userName = state.currentUser || 'друг';
     const streak = state.userProgress.streak || 0;
-    
-    // Если лидерборд пустой, запускаем загрузку (чтобы не было пустого экрана)
-    if (state.leaderboard.length === 0) loadLeaderboard();
 
     return `
         <div class="fade-in w-full px-4 xl:px-6 2xl:px-8 py-6">
@@ -1371,6 +1369,12 @@ function navigate(page, topicId = null) {
     const url = topicId ? `#${page}/${topicId}` : `#${page}`;
     window.history.pushState({ page, topicId }, '', url);
     state.currentPage = page;
+    
+    // Обновляем лидерборд при переходе на главную
+    if (page === 'home') {
+        loadLeaderboard();
+    }
+    
     if (topicId) {
         state.currentTopic = topicId;
         if (page === 'select-questions' && questions[topicId]) {

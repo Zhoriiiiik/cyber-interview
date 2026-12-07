@@ -404,17 +404,11 @@ app.get('/api/progress', requireAuth, (req, res) => {
 
 app.post('/api/progress', requireAuth, (req, res) => {
     const data = JSON.stringify(req.body);
-    const xp = req.body.xp || 0;
 
     db.run('INSERT INTO user_progress (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data', 
     [req.userId, data], (err) => {
         if (err) return res.status(500).json({ error: err.message });
-        
-        // Синхронизируем XP в таблицу users для таблицы лидеров
-        db.run('UPDATE users SET xp = ? WHERE id = ?', [xp, req.userId], (err2) => {
-            if (err2) console.error('Ошибка обновления XP в таблице users:', err2);
-            res.json({ success: true });
-        });
+        res.json({ success: true });
     });
 });
 
@@ -434,11 +428,23 @@ app.post('/api/achievements', requireAuth, (req, res) => {
     });
 });
 
-// Таблица лидеров
+// Таблица лидеров (берем XP напрямую из JSON-прогресса)
 app.get('/api/leaderboard', requireAuth, (req, res) => {
-    db.all('SELECT username, xp FROM users ORDER BY xp DESC LIMIT 10', [], (err, rows) => {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json(rows);
+    const sql = `
+        SELECT users.username, CAST(json_extract(user_progress.data, '$.xp') AS INTEGER) as xp
+        FROM users
+        LEFT JOIN user_progress ON users.id = user_progress.user_id
+        ORDER BY COALESCE(xp, 0) DESC
+        LIMIT 10
+    `;
+    
+    db.all(sql, [], (err, rows) => {
+        if (err) {
+            console.error('Ошибка загрузки лидерборда:', err);
+            return res.status(500).json({ error: err.message });
+        }
+        const result = rows.map(r => ({ username: r.username, xp: r.xp || 0 }));
+        res.json(result);
     });
 });
 
