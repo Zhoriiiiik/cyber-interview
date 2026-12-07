@@ -428,14 +428,12 @@ app.post('/api/achievements', requireAuth, (req, res) => {
     });
 });
 
-// Таблица лидеров (берем XP напрямую из JSON-прогресса)
+// Таблица лидеров (сортировка на стороне сервера в JS)
 app.get('/api/leaderboard', requireAuth, (req, res) => {
     const sql = `
-        SELECT users.username, CAST(json_extract(user_progress.data, '$.xp') AS INTEGER) as xp
+        SELECT users.username, user_progress.data 
         FROM users
         LEFT JOIN user_progress ON users.id = user_progress.user_id
-        ORDER BY COALESCE(xp, 0) DESC
-        LIMIT 10
     `;
     
     db.all(sql, [], (err, rows) => {
@@ -443,8 +441,26 @@ app.get('/api/leaderboard', requireAuth, (req, res) => {
             console.error('Ошибка загрузки лидерборда:', err);
             return res.status(500).json({ error: err.message });
         }
-        const result = rows.map(r => ({ username: r.username, xp: r.xp || 0 }));
-        res.json(result);
+        
+        // Парсим JSON и достаем XP прямо в JS
+        const result = rows.map(r => {
+            let xp = 0;
+            if (r.data) {
+                try {
+                    const parsed = JSON.parse(r.data);
+                    xp = Number(parsed.xp) || 0; // Принудительно делаем числом
+                } catch (e) {
+                    console.error('Ошибка парсинга JSON для лидерборда:', e);
+                }
+            }
+            return { username: r.username, xp: xp };
+        });
+        
+        // Сортируем по убыванию XP
+        result.sort((a, b) => b.xp - a.xp);
+        
+        // Отдаем только топ-10
+        res.json(result.slice(0, 10));
     });
 });
 
