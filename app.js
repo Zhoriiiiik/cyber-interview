@@ -69,7 +69,14 @@ function prepareQuizQuestion(item) {
     return { q: item.q, options: options.map(o => o.text), correct: options.findIndex(o => o.isCorrect) };
 }
 function generateQuizForQuestion(questionText, topicId) {
-    const pool = quizBank.filter(q => q.topicId === topicId);
+    let pool = quizBank.filter(q => q.topicId === topicId);
+    
+    // ⭐ ИСПРАВЛЕНИЕ: Если название вопроса совпадает с подтемой (билетом), 
+    // фильтруем строго по ней. Это заставит тест собирать вопросы только из нужного билета.
+    if (pool.some(q => q.subtopic === questionText)) {
+        pool = pool.filter(q => q.subtopic === questionText);
+    }
+    
     const text = questionText.toLowerCase();
     const score = q => q.keywords.reduce((sum, key) => sum + (text.includes(key) ? key.length : 0), 0);
     const specific = customQuizzes[questionText] || [];
