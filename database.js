@@ -10,27 +10,32 @@ const db = createClient({
 // Создаем таблицы, если их нет
 (async () => {
     try {
-        // 1. Таблица пользователей
+        // 1. Таблица пользователей (добавлена колонка email)
         await db.execute(`
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
+                email TEXT,
                 password TEXT NOT NULL,
                 registration_date DATETIME DEFAULT CURRENT_TIMESTAMP,
-                profile_picture TEXT
+                profile_picture TEXT,
+                xp INTEGER DEFAULT 0
             )
         `);
 
-        // Добавляем колонку xp для таблицы лидеров (если её ещё нет)
+        // Добавляем колонки, если их нет (для уже существующих баз данных)
         try {
             await db.execute(`ALTER TABLE users ADD COLUMN xp INTEGER DEFAULT 0`);
-            console.log('✅ Колонка xp добавлена в таблицу users.');
+        } catch (e) {}
+        
+        try {
+            await db.execute(`ALTER TABLE users ADD COLUMN email TEXT`);
+            console.log('✅ Колонка email добавлена в таблицу users.');
         } catch (e) {
-            // Если колонка уже существует, база данных выдаст ошибку, 
-            // мы её просто игнорируем, так как всё уже настроено.
+            // Игнорируем, если колонка уже есть
         }
 
-        // 2. Таблица сессий (чтобы сессии не слетали при перезапуске Render)
+        // 2. Таблица сессий
         await db.execute(`
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -39,7 +44,7 @@ const db = createClient({
             )
         `);
 
-        // 3. Таблица прогресса (XP, история ответов, ранги)
+        // 3. Таблица прогресса
         await db.execute(`
             CREATE TABLE IF NOT EXISTS user_progress (
                 user_id INTEGER PRIMARY KEY,
@@ -52,6 +57,17 @@ const db = createClient({
             CREATE TABLE IF NOT EXISTS user_achievements (
                 user_id INTEGER PRIMARY KEY,
                 data TEXT
+            )
+        `);
+
+        // 5. ⭐ НОВАЯ ТАБЛИЦА: Токены для сброса пароля
+        await db.execute(`
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token TEXT UNIQUE NOT NULL,
+                expires INTEGER NOT NULL,
+                used INTEGER DEFAULT 0
             )
         `);
 

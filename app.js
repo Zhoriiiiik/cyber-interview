@@ -13,13 +13,15 @@ let state = {
     userProgress: { 
         topicScores: {}, activity: [], answers: [], streak: 0, lastActiveDate: null, 
         totalInterviews: 0, totalQuestions: 0, averageScore: 0, totalTime: 0,
-        xp: 0, rank: 'Script Kiddie', achievements: [], dailyQuizDone: false, lastQuizDate: null
+        xp: 0, rank: 'Script Kiddie', achievements: [], dailyQuizDone: false, lastQuizDate: null,
+        masteredQuestions: [] // ⭐ Хранит тексты вопросов, на которые уже дали правильный ответ
     },
     leaderboard: [],
     resultsFilter: 'all',
     quizState: { currentQuestion: 0, score: 0, answers: [], isFinished: false, topicId: null },
     subQuizState: { isOpen: false, title: '', questions: [], currentQuestion: 0, score: 0, isFinished: false, sourceQuestion: '' },
-    achievements: { unlocked: [], stats: { totalInterviews: 0, totalQuestions: 0, topicsCompleted: [], bestScores: [], perfectScores: 0, quizRecord: 0 } }
+    achievements: { unlocked: [], stats: { totalInterviews: 0, totalQuestions: 0, topicsCompleted: [], bestScores: [], perfectScores: 0, quizRecord: 0 } },
+    resetToken: null // ⭐ Для хранения токена из ссылки сброса пароля
 };
 
 let mediaRecorder = null, audioChunks = [], recordingStream = null, recordingTimer = null;
@@ -71,8 +73,7 @@ function prepareQuizQuestion(item) {
 function generateQuizForQuestion(questionText, topicId) {
     let pool = quizBank.filter(q => q.topicId === topicId);
     
-    // ⭐ ИСПРАВЛЕНИЕ: Если название вопроса совпадает с подтемой (билетом), 
-    // фильтруем строго по ней. Это заставит тест собирать вопросы только из нужного билета.
+    // ⭐ ИСПРАВЛЕНИЕ: Если название вопроса совпадает с подтемой (билетом), фильтруем строго по ней.
     if (pool.some(q => q.subtopic === questionText)) {
         pool = pool.filter(q => q.subtopic === questionText);
     }
@@ -145,6 +146,7 @@ async function loadUserProgress() {
                 if (!Array.isArray(state.userProgress.activity)) state.userProgress.activity = [];
                 if (!state.userProgress.topicScores || typeof state.userProgress.topicScores !== 'object') state.userProgress.topicScores = {};
                 if (state.userProgress.xp === undefined) state.userProgress.xp = 0;
+                if (!Array.isArray(state.userProgress.masteredQuestions)) state.userProgress.masteredQuestions = [];
                 if (state.userProgress.activity.length > 0 && state.userProgress.answers.length === 0) migrateFromActivity();
             }
         }
@@ -158,8 +160,6 @@ function saveUserProgress() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.userProgress)
     }).then(() => {
-        // Обновляем таблицу лидеров, если мы на главной странице, 
-        // ТОЛЬКО ПОСЛЕ того как сервер подтвердит сохранение.
         if (state.currentPage === 'home') loadLeaderboard();
     }).catch(e => console.error('Ошибка сохранения прогресса:', e));
 }
@@ -212,6 +212,7 @@ function updateStreak() {
     state.userProgress.lastActiveDate = today;
     saveUserProgress();
 }
+
 function recordAnswer(topicId, topicTitle, question, answer, evalData) {
     if (!Array.isArray(state.userProgress.answers)) state.userProgress.answers = [];
     state.userProgress.answers.unshift({ id: Date.now() + Math.random(), topicId, topicTitle, question, answer, score: evalData.score, feedback: evalData.feedback || '', strengths: evalData.strengths || [], improvements: evalData.improvements || [], date: Date.now() });
@@ -224,8 +225,16 @@ function recordAnswer(topicId, topicTitle, question, answer, evalData) {
     state.userProgress.activity.unshift({ topicId, topicTitle, question: question.length > 80 ? question.slice(0, 80) + '…' : question, score: evalData.score, date: Date.now() });
     state.userProgress.activity = state.userProgress.activity.slice(0, 10);
     
-    // XP за ответ
-    addXP(10, 'Ответ на вопрос');
+    // ⭐ ЛОГИКА ОСВОЕННЫХ ВОПРОСОВ
+    if (!state.userProgress.masteredQuestions) state.userProgress.masteredQuestions = [];
+    const isNew = !state.userProgress.masteredQuestions.includes(question);
+    
+    if (isNew) {
+        state.userProgress.masteredQuestions.push(question);
+        addXP(10, 'Ответ на новый вопрос');
+    } else {
+        addXP(2, 'Ответ на изученный вопрос'); // Даем мало XP за повтор
+    }
     
     saveUserProgress(); syncUserStats();
 }
@@ -236,7 +245,7 @@ function ensureHomeState() {
 }
 function restartMiniQuiz(silent = false) {
     const selected = shuffleArray([...quizBank]).slice(0, 10).map(prepareQuizQuestion);
-    state.homeState.miniQuiz = { questions: selected, answers: new Array(selected.length).fill(null), currentIdx: 0, score: 0, isComplete: false };
+    state.homeState.miniQuiz = { questions: selected, answers: new Array(selected.length).fill(null), currentIdx: 0, score: 0, isComplete: false, newCorrectCount: 0 };
     if (state.userProgress.lastQuizDate !== new Date().toDateString()) state.userProgress.dailyQuizDone = false;
     if (!silent) renderApp();
 }
@@ -246,7 +255,16 @@ function answerMiniQuiz(optionIndex) {
     if (!state.isAuthenticated || mq.isComplete || !q || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= q.options.length || mq.answers[mq.currentIdx] !== null) return;
     const userId = state.userId;
     mq.answers[mq.currentIdx] = optionIndex;
-    if (optionIndex === q.correct) mq.score++;
+    
+    if (optionIndex === q.correct) {
+        mq.score++;
+        if (!state.userProgress.masteredQuestions) state.userProgress.masteredQuestions = [];
+        if (!state.userProgress.masteredQuestions.includes(q.q)) {
+            state.userProgress.masteredQuestions.push(q.q);
+            mq.newCorrectCount = (mq.newCorrectCount || 0) + 1;
+        }
+    }
+    
     renderApp();
     setTimeout(() => {
         if (state.homeState.miniQuiz !== mq || state.userId !== userId || !state.isAuthenticated) return;
@@ -257,7 +275,8 @@ function answerMiniQuiz(optionIndex) {
             if (state.userProgress.lastQuizDate !== today) {
                 state.userProgress.lastQuizDate = today;
                 state.userProgress.dailyQuizDone = true;
-                addXP(50, 'Пройден дневной квиз');
+                const xpToAdd = 10 + (mq.newCorrectCount || 0) * 3;
+                addXP(xpToAdd, 'Пройден дневной квиз');
             }
             updateQuizRecord(mq.score, mq.questions.length);
         }
@@ -296,9 +315,9 @@ function startSingleQuestion(topicId, questionText, difficulty) {
 }
 
 // ============ API ============
-async function register(username, password) {
+async function register(username, email, password) {
     try {
-        const response = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+        const response = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email, password }) });
         const data = await response.json(); return { success: response.ok, data, error: !response.ok ? data.message : null };
     } catch (error) { return { success: false, error: 'Ошибка сети' }; }
 }
@@ -306,6 +325,18 @@ async function login(username, password) {
     try {
         const response = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
         const data = await response.json(); return { success: response.ok, data, error: !response.ok ? data.message : null };
+    } catch (error) { return { success: false, error: 'Ошибка сети' }; }
+}
+async function forgotPassword(email) {
+    try {
+        const response = await fetch('/api/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+        const data = await response.json(); return { success: response.ok, data, error: !response.ok ? data.error : null };
+    } catch (error) { return { success: false, error: 'Ошибка сети' }; }
+}
+async function resetPassword(token, newPassword) {
+    try {
+        const response = await fetch('/api/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, newPassword }) });
+        const data = await response.json(); return { success: response.ok, data, error: !response.ok ? data.error : null };
     } catch (error) { return { success: false, error: 'Ошибка сети' }; }
 }
 
@@ -369,7 +400,7 @@ function openSubtopicQuiz(index) {
 }
 function showSubQuiz(quizQuestions, sourceQuestion, difficulty, title) {
     if (!state.isAuthenticated || !quizQuestions.length) return;
-    state.subQuizState = { isOpen: true, title, questions: quizQuestions, currentQuestion: 0, score: 0, isFinished: false, sourceQuestion, difficulty, selected: null, topicId: state.currentTopic };
+    state.subQuizState = { isOpen: true, title, questions: quizQuestions, currentQuestion: 0, score: 0, isFinished: false, sourceQuestion, difficulty, selected: null, topicId: state.currentTopic, newCorrectCount: 0 };
     renderApp();
 }
 function closeSubQuiz() { state.subQuizState.isOpen = false; renderApp(); }
@@ -379,14 +410,29 @@ function answerSubQuiz(optionIndex) {
     if (!state.isAuthenticated || !sq.isOpen || sq.isFinished || sq.selected !== null || !q || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= q.options.length) return;
     const userId = state.userId;
     sq.selected = optionIndex;
-    if (optionIndex === q.correct) sq.score++;
+    
+    if (optionIndex === q.correct) {
+        sq.score++;
+        if (!state.userProgress.masteredQuestions) state.userProgress.masteredQuestions = [];
+        if (!state.userProgress.masteredQuestions.includes(q.q)) {
+            state.userProgress.masteredQuestions.push(q.q);
+            sq.newCorrectCount = (sq.newCorrectCount || 0) + 1;
+        }
+    }
+    
     renderApp();
     setTimeout(() => {
         if (state.subQuizState !== sq || !sq.isOpen || state.userId !== userId || !state.isAuthenticated) return;
-        if (sq.currentQuestion < sq.questions.length - 1) { sq.currentQuestion++; sq.selected = null; }
-        else {
+        if (sq.currentQuestion < sq.questions.length - 1) { 
+            sq.currentQuestion++; sq.selected = null; 
+        } else {
             sq.isFinished = true;
-            if (sq.score / sq.questions.length >= 0.7) addXP(30, 'Успешно пройден тест');
+            // 5 XP за новые правильные ответы, 1 XP за повторные
+            const newXp = (sq.newCorrectCount || 0) * 5;
+            const oldXp = (sq.score - (sq.newCorrectCount || 0)) * 1;
+            const totalXp = newXp + oldXp;
+            
+            if (totalXp > 0) addXP(totalXp, 'Пройден тест');
             updateQuizRecord(sq.score, sq.questions.length);
         }
         renderApp();
@@ -449,9 +495,7 @@ function renderLeaderboard() {
 // ============ РЕНДЕРИНГ ============
 function renderHeader() {
     if (!state.isAuthenticated) return '';
-    const unlockedCount = state.achievements.unlocked.length;
     const streak = state.userProgress.streak || 0;
-    const currentRank = getRank(state.userProgress.xp || 0);
     
     return `
         <header class="sticky top-0 z-50 bg-cream-50/90 backdrop-blur-md border-b border-cream-300">
@@ -465,12 +509,15 @@ function renderHeader() {
                         <button onclick="navigate('home')" class="px-3 py-2 text-sm font-medium text-mute hover:text-ink hover:bg-cream-200 rounded-lg transition">Главная</button>
                         <button onclick="navigate('topics')" class="px-3 py-2 text-sm font-medium text-mute hover:text-ink hover:bg-cream-200 rounded-lg transition">Темы</button>
                         <button onclick="navigate('results')" class="px-3 py-2 text-sm font-medium text-mute hover:text-ink hover:bg-cream-200 rounded-lg transition">Результаты</button>
-                        <button onclick="navigate('profile')" class="px-3 py-2 text-sm font-medium text-mute hover:text-ink hover:bg-cream-200 rounded-lg transition">Профиль</button>
                     </nav>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-3">
                         ${streak > 0 ? `<div class="streak-badge"><i class="fas fa-fire"></i>${streak}</div>` : ''}
                         <div class="achievement-counter"><i class="fas fa-star text-yellow-500"></i><span>${state.userProgress.xp || 0} XP</span></div>
-                        <button onclick="logout()" class="p-2 text-mute hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="Выйти"><i class="fas fa-sign-out-alt text-lg"></i></button>
+                        
+                        <!-- ⭐ ИКОНКА ПРОФИЛЯ -->
+                        <button onclick="navigate('profile')" class="ml-1 w-10 h-10 rounded-full flex items-center justify-center text-sage-600 bg-sage-50 hover:bg-sage-100 hover:scale-105 transition-all shadow-sm border border-sage-200" title="Личный кабинет">
+                            <i class="fas fa-user text-lg"></i>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -498,7 +545,10 @@ function renderLoginPage() {
                             </div>
                         </div>
                         <div class="space-y-2">
-                            <label class="block text-sm font-medium text-ink">Пароль</label>
+                            <div class="flex justify-between items-center">
+                                <label class="block text-sm font-medium text-ink">Пароль</label>
+                                <a href="#" onclick="navigate('forgot-password')" class="text-xs text-sage-600 hover:underline">Забыли пароль?</a>
+                            </div>
                             <div class="relative">
                                 <input type="password" id="loginPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 focus:ring-2 focus:ring-sage-200 outline-none transition text-ink placeholder-mute" placeholder="••••••••" required />
                                 <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
@@ -535,6 +585,13 @@ function renderRegisterPage() {
                             </div>
                         </div>
                         <div class="space-y-2">
+                            <label class="block text-sm font-medium text-ink">Email</label>
+                            <div class="relative">
+                                <input type="email" id="registerEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="you@example.com" required />
+                                <i class="fas fa-envelope absolute left-3 top-3.5 text-mute"></i>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Пароль</label>
                             <div class="relative">
                                 <input type="password" id="registerPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="минимум 6 символов" required />
@@ -551,6 +608,77 @@ function renderRegisterPage() {
                         <button type="submit" class="w-full py-3 btn-lavender flex items-center justify-center space-x-2"><i class="fas fa-user-plus"></i><span>Создать аккаунт</span></button>
                         <div class="text-center pt-4 border-t border-cream-200">
                             <p class="text-mute text-sm">Уже есть аккаунт? <a href="#" onclick="navigate('login')" class="text-sage-600 font-medium hover:text-sage-700 transition-colors">Войдите</a></p>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+// ⭐ НОВАЯ СТРАНИЦА: Восстановление пароля (ввод почты)
+function renderForgotPasswordPage() {
+    return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+            <div class="relative w-full max-w-md z-10 fade-in">
+                <div class="cyber-card p-8">
+                    <div class="text-center mb-8">
+                        <div class="inline-flex items-center justify-center w-16 h-16 bg-yellow-100 rounded-2xl mb-4 mx-auto"><i class="fas fa-key text-yellow-600 text-2xl"></i></div>
+                        <h1 class="text-2xl font-bold mb-2 text-ink">Восстановление пароля</h1>
+                        <p class="text-mute text-sm">Введите email, указанный при регистрации</p>
+                    </div>
+                    <form id="forgotPasswordForm" class="space-y-5">
+                        <div id="forgotError" class="hidden bg-rose-50 border border-rose-200 text-rose-500 p-3 rounded-lg text-sm"></div>
+                        <div id="forgotSuccess" class="hidden bg-sage-50 border border-sage-200 text-sage-600 p-3 rounded-lg text-sm"></div>
+                        <div class="space-y-2">
+                            <label class="block text-sm font-medium text-ink">Email</label>
+                            <div class="relative">
+                                <input type="email" id="forgotEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="you@example.com" required />
+                                <i class="fas fa-envelope absolute left-3 top-3.5 text-mute"></i>
+                            </div>
+                        </div>
+                        <button type="submit" class="w-full py-3 neon-button flex items-center justify-center space-x-2"><i class="fas fa-paper-plane"></i><span>Отправить ссылку</span></button>
+                        <div class="text-center pt-4 border-t border-cream-200">
+                            <p class="text-mute text-sm">Вспомнили? <a href="#" onclick="navigate('login')" class="text-sage-600 font-medium hover:text-sage-700 transition-colors">Войти</a></p>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+// ⭐ НОВАЯ СТРАНИЦА: Сброс пароля (ввод нового пароля)
+function renderResetPasswordPage() {
+    return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+            <div class="relative w-full max-w-md z-10 fade-in">
+                <div class="cyber-card p-8">
+                    <div class="text-center mb-8">
+                        <div class="inline-flex items-center justify-center w-16 h-16 bg-sage-100 rounded-2xl mb-4 mx-auto"><i class="fas fa-lock text-sage-600 text-2xl"></i></div>
+                        <h1 class="text-2xl font-bold mb-2 text-ink">Новый пароль</h1>
+                        <p class="text-mute text-sm">Придумайте новый пароль для входа</p>
+                    </div>
+                    <form id="resetPasswordForm" class="space-y-5">
+                        <div id="resetError" class="hidden bg-rose-50 border border-rose-200 text-rose-500 p-3 rounded-lg text-sm"></div>
+                        <div id="resetSuccess" class="hidden bg-sage-50 border border-sage-200 text-sage-600 p-3 rounded-lg text-sm"></div>
+                        <div class="space-y-2">
+                            <label class="block text-sm font-medium text-ink">Новый пароль</label>
+                            <div class="relative">
+                                <input type="password" id="resetNewPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="минимум 6 символов" required />
+                                <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <label class="block text-sm font-medium text-ink">Подтвердите пароль</label>
+                            <div class="relative">
+                                <input type="password" id="resetConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="повторите пароль" required />
+                                <i class="fas fa-redo absolute left-3 top-3.5 text-mute"></i>
+                            </div>
+                        </div>
+                        <button type="submit" class="w-full py-3 neon-button flex items-center justify-center space-x-2"><i class="fas fa-save"></i><span>Сохранить пароль</span></button>
+                        <div class="text-center pt-4 border-t border-cream-200">
+                            <p class="text-mute text-sm">Вернуться на <a href="#" onclick="navigate('login')" class="text-sage-600 font-medium hover:text-sage-700 transition-colors">страницу входа</a></p>
                         </div>
                     </form>
                 </div>
@@ -884,7 +1012,7 @@ function renderSubQuizModal() {
                 <div class="w-20 h-20 rounded-full ${perc >= 70 ? 'bg-sage-100' : 'bg-rose-100'} flex items-center justify-center mx-auto mb-4">
                     <i class="fas fa-${perc >= 70 ? 'check-circle text-sage-500' : 'times-circle text-rose-500'} text-4xl"></i>
                 </div>
-                <h3 class="text-2xl font-bold text-ink mb-2">${sq.score / sq.questions.length >= 0.7 ? 'Отлично! +30 XP' : 'Стоит повторить'}</h3>
+                <h3 class="text-2xl font-bold text-ink mb-2">${sq.score / sq.questions.length >= 0.7 ? 'Отлично!' : 'Стоит повторить'}</h3>
                 <p class="text-mute mb-6">Вы ответили правильно на ${sq.score} из ${sq.questions.length} вопросов.</p>
                 <div class="flex gap-3 justify-center">
                     <button onclick="closeSubQuiz()" class="btn-ghost">Закрыть</button>
@@ -934,7 +1062,7 @@ function renderInterviewPage() {
     const topicQuestions = state.currentTopicQuestions;
     const currentQ = topicQuestions[state.currentQuestion];
 
-    // ⬇⬇⬇ НОВЫЙ БЛОК: подсказки для экзамена ⬇⬇⬇
+    // Подсказки для экзамена
     const hintHtml = (typeof examHints !== 'undefined' && examHints[currentQ.text]) ? `
         <details class="hint-block mb-6" open>
             <summary class="cursor-pointer font-semibold text-ink flex items-center gap-2">
@@ -946,7 +1074,6 @@ function renderInterviewPage() {
             </ul>
         </details>
     ` : '';
-    // ⬆⬆⬆ КОНЕЦ БЛОКА ПОДСКАЗОК ⬆⬆⬆
 
     const feedbackHtml = state.currentFeedback ? `
         <div class="cyber-card p-5 border-l-4 ${state.currentFeedback.score >= 80 ? 'border-sage-400' : state.currentFeedback.score >= 60 ? 'border-yellow-500' : 'border-rose-400'}">
@@ -955,7 +1082,7 @@ function renderInterviewPage() {
                 <div class="text-2xl font-bold ${state.currentFeedback.score >= 80 ? 'text-sage-600' : state.currentFeedback.score >= 60 ? 'text-yellow-600' : 'text-rose-500'}">${state.currentFeedback.score}%</div>
             </div>
             <div class="mb-3"><p class="text-mute text-sm"><span class="font-medium">Ваш ответ:</span> «${escapeHtml(state.currentFeedback.answer)}»</p></div>
-            <div class="mb-3"><p class="text-ink">${escapeHtml(state.currentFeedback.feedback)}</p></div>
+            <div class="mb-3 text-sm leading-relaxed"><p class="text-ink whitespace-pre-wrap">${escapeHtml(state.currentFeedback.feedback)}</p></div>
             ${state.currentFeedback.strengths && state.currentFeedback.strengths.length ? `<div class="mb-2"><p class="text-sage-600 text-sm font-medium">✅ Сильные стороны:</p><ul class="list-disc list-inside text-mute text-sm">${state.currentFeedback.strengths.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul></div>` : ''}
             ${state.currentFeedback.improvements && state.currentFeedback.improvements.length ? `<div><p class="text-yellow-600 text-sm font-medium">📈 Что улучшить:</p><ul class="list-disc list-inside text-mute text-sm">${state.currentFeedback.improvements.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>` : ''}
         </div>
@@ -1090,7 +1217,7 @@ function renderResultsPage() {
                                     <div class="flex items-center gap-2 mb-2 flex-wrap"><span class="chip chip--sage text-xs">${item.topicTitle || 'Тема'}</span><span class="text-xs text-mute">${formatDate(item.date)}</span></div>
                                     <div class="font-semibold text-ink mb-2 leading-snug">${escapeHtml(item.question)}</div>
                                     <div class="bg-cream-50 rounded-lg p-3 mb-3 border border-cream-200"><div class="text-xs font-semibold text-mute uppercase tracking-wide mb-1">Ответ:</div><p class="text-sm text-ink whitespace-pre-wrap break-words">${escapeHtml(item.answer)}</p></div>
-                                    ${item.feedback ? `<p class="text-mute text-sm mb-3 italic">${escapeHtml(item.feedback)}</p>` : ''}
+                                    ${item.feedback ? `<p class="text-mute text-sm mb-3 italic whitespace-pre-wrap">${escapeHtml(item.feedback)}</p>` : ''}
                                     ${(item.strengths || []).length > 0 ? `<div class="flex flex-wrap gap-2 mb-2">${item.strengths.map(s => `<span class="chip chip--sage"><i class="fas fa-check"></i>${escapeHtml(s)}</span>`).join('')}</div>` : ''}
                                     ${(item.improvements || []).length > 0 ? `<div class="flex flex-wrap gap-2">${item.improvements.map(imp => `<span class="chip chip--yellow"><i class="fas fa-lightbulb"></i>${escapeHtml(imp)}</span>`).join('')}</div>` : ''}
                                 </div>
@@ -1113,7 +1240,7 @@ function renderResultsPage() {
     `;
 }
 
-// ---- ПРОФИЛЬ ----
+// ---- ПРОФИЛЬ (ЛИЧНЫЙ КАБИНЕТ) ----
 function renderProfilePage() {
     const streak = state.userProgress.streak || 0;
     const answersCount = (state.userProgress.answers || []).length;
@@ -1121,19 +1248,48 @@ function renderProfilePage() {
     
     return `
         <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in">
-            <div class="mb-10"><h1 class="text-3xl font-bold mb-2 text-ink">Мой профиль</h1><p class="text-mute">Управление аккаунтом и достижения</p></div>
+            <div class="mb-10"><h1 class="text-3xl font-bold mb-2 text-ink">Личный кабинет</h1><p class="text-mute">Управление аккаунтом и достижения</p></div>
             
-            <div class="cyber-card p-6 mb-6">
-                <div class="flex items-center mb-6 flex-wrap gap-4">
-                    <div class="w-16 h-16 rounded-2xl bg-sage-100 flex items-center justify-center"><i class="fas fa-user text-sage-600 text-2xl"></i></div>
-                    <div class="flex-1 min-w-0">
-                        <h2 class="text-xl font-bold text-ink">${escapeHtml(state.currentUser || 'Пользователь')}</h2>
-                        <p class="text-mute text-sm">Участник CyberInterview.ai</p>
-                        <div class="flex items-center gap-2 mt-2 flex-wrap">
-                            <span class="rank-badge ${currentRank.bg} ${currentRank.color}"><i class="${currentRank.icon}"></i> ${currentRank.name} (${state.userProgress.xp || 0} XP)</span>
-                            ${streak > 0 ? `<span class="chip chip--rose"><i class="fas fa-fire"></i>${streak} ${getDayWord(streak)} подряд</span>` : ''}
+            <div class="grid lg:grid-cols-2 gap-6 mb-8">
+                <!-- Информация об аккаунте -->
+                <div class="cyber-card p-6 flex flex-col">
+                    <div class="flex items-center mb-6 flex-wrap gap-4">
+                        <div class="w-16 h-16 rounded-2xl bg-sage-100 flex items-center justify-center"><i class="fas fa-user text-sage-600 text-2xl"></i></div>
+                        <div class="flex-1 min-w-0">
+                            <h2 class="text-xl font-bold text-ink">${escapeHtml(state.currentUser || 'Пользователь')}</h2>
+                            <p class="text-mute text-sm">Участник CyberInterview.ai</p>
+                            <div class="flex items-center gap-2 mt-2 flex-wrap">
+                                <span class="rank-badge ${currentRank.bg} ${currentRank.color}"><i class="${currentRank.icon}"></i> ${currentRank.name} (${state.userProgress.xp || 0} XP)</span>
+                                ${streak > 0 ? `<span class="chip chip--rose"><i class="fas fa-fire"></i>${streak} ${getDayWord(streak)} подряд</span>` : ''}
+                            </div>
                         </div>
                     </div>
+                    <div class="bg-cream-50 rounded-lg p-4 border border-cream-200 mt-auto">
+                        <h3 class="font-semibold text-ink mb-2">Статистика</h3>
+                        <div class="space-y-1 text-sm text-mute">
+                            <p>Ответов дано: <span class="font-bold text-ink">${answersCount}</span></p>
+                            <p>Средний балл: <span class="font-bold text-ink">${state.userProgress.averageScore || 0}%</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Блок смены пароля -->
+                <div class="cyber-card p-6">
+                    <h3 class="text-lg font-bold text-ink mb-4"><i class="fas fa-key text-sage-500 mr-2"></i>Смена пароля</h3>
+                    <form id="changePasswordForm" class="space-y-4">
+                        <div id="changePassError" class="hidden bg-rose-50 border border-rose-200 text-rose-500 p-3 rounded-lg text-sm"></div>
+                        <div id="changePassSuccess" class="hidden bg-sage-50 border border-sage-200 text-sage-600 p-3 rounded-lg text-sm"></div>
+                        
+                        <div class="space-y-1">
+                            <label class="block text-sm font-medium text-ink">Текущий пароль</label>
+                            <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" required />
+                        </div>
+                        <div class="space-y-1">
+                            <label class="block text-sm font-medium text-ink">Новый пароль</label>
+                            <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" required />
+                        </div>
+                        <button type="submit" class="w-full py-2 bg-sage-400 text-white rounded-lg hover:bg-sage-500 transition-colors font-medium">Обновить пароль</button>
+                    </form>
                 </div>
             </div>
 
@@ -1146,9 +1302,45 @@ function renderProfilePage() {
                     }).join('')}
                 </div>
             </div>
-            <div class="flex justify-center"><button onclick="logout()" class="px-6 py-3 bg-white border border-rose-200 text-rose-500 rounded-lg hover:bg-rose-50 transition-all"><i class="fas fa-sign-out-alt mr-2"></i>Выйти из системы</button></div>
+            
+            <div class="flex justify-center mt-10 border-t border-cream-200 pt-8">
+                <button onclick="logout()" class="px-6 py-3 bg-white border border-rose-200 text-rose-500 rounded-lg hover:bg-rose-50 transition-all"><i class="fas fa-sign-out-alt mr-2"></i>Выйти из системы</button>
+            </div>
         </div>
     `;
+}
+
+// ============ ЛОГИКА СМЕНЫ ПАРОЛЯ ============
+async function handleChangePassword(e) {
+    e.preventDefault();
+    const currentPassword = document.getElementById('currentPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const errorDiv = document.getElementById('changePassError');
+    const successDiv = document.getElementById('changePassSuccess');
+
+    errorDiv.classList.add('hidden');
+    successDiv.classList.add('hidden');
+
+    try {
+        const response = await fetch('/api/profile/change-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword, newPassword })
+        });
+        const data = await response.json();
+
+        if (response.ok) {
+            successDiv.textContent = data.message;
+            successDiv.classList.remove('hidden');
+            document.getElementById('changePasswordForm').reset();
+        } else {
+            errorDiv.textContent = data.message || 'Ошибка смены пароля';
+            errorDiv.classList.remove('hidden');
+        }
+    } catch (err) {
+        errorDiv.textContent = 'Ошибка сети';
+        errorDiv.classList.remove('hidden');
+    }
 }
 
 // ============ TIMER ============
@@ -1362,15 +1554,17 @@ function startRandomInterview() {
 }
 
 function navigate(page, topicId = null) {
-    if (!state.isAuthenticated && !['login', 'register'].includes(page)) { page = 'login'; topicId = null; }
+    // Разрешаем заход на страницы авторизации без входа в систему
+    if (!state.isAuthenticated && !['login', 'register', 'forgot-password', 'reset-password'].includes(page)) { page = 'login'; topicId = null; }
+    
     state.subQuizState.isOpen = false;
     if (state.isRecording || state.isTranscribing) { cleanupRecording(); state.isRecording = false; state.isTranscribing = false; }
     cleanupRecording();
+    
     const url = topicId ? `#${page}/${topicId}` : `#${page}`;
     window.history.pushState({ page, topicId }, '', url);
     state.currentPage = page;
     
-    // Обновляем лидерборд при переходе на главную
     if (page === 'home') {
         loadLeaderboard();
     }
@@ -1385,6 +1579,7 @@ function navigate(page, topicId = null) {
     }
 
     renderApp();
+    
     if (page === 'login' || page === 'register') {
         setTimeout(() => {
             const form = document.getElementById(page === 'login' ? 'loginForm' : 'registerForm');
@@ -1403,13 +1598,12 @@ async function handleLogin(e) {
     if (result.success) {
         state.isAuthenticated = true; state.currentUser = result.data.username; state.userId = result.data.userId;
         
-        // Асинхронно загружаем прогресс и достижения
         await loadUserProgress();
         await loadAchievements();
         await loadLeaderboard();
         
         updateStreak(); syncUserStats(); ensureHomeState();
-        checkAndUnlockAchievements(); // Проверить ачивки на входе
+        checkAndUnlockAchievements();
         navigate('home');
     } else {
         errorDiv.textContent = result.error || 'Ошибка входа'; errorDiv.classList.remove('hidden');
@@ -1419,21 +1613,80 @@ async function handleLogin(e) {
 async function handleRegister(e) {
     e.preventDefault();
     const username = document.getElementById('registerUsername').value;
+    const email = document.getElementById('registerEmail').value;
     const password = document.getElementById('registerPassword').value;
     const confirmPassword = document.getElementById('registerConfirmPassword').value;
     const errorDiv = document.getElementById('registerError');
+    
     if (password !== confirmPassword) { errorDiv.textContent = 'Пароли не совпадают'; errorDiv.classList.remove('hidden'); return; }
     if (password.length < 6) { errorDiv.textContent = 'Пароль должен содержать минимум 6 символов'; errorDiv.classList.remove('hidden'); return; }
-    const result = await register(username, password);
+    
+    const result = await register(username, email, password);
     if (result.success) { alert('Регистрация успешна! Теперь войдите в систему.'); navigate('login'); }
     else { errorDiv.textContent = result.error || 'Ошибка регистрации'; errorDiv.classList.remove('hidden'); }
+}
+
+// ⭐ ОБРАБОТЧИК: Запрос на сброс пароля
+async function handleForgotPassword(e) {
+    e.preventDefault();
+    const email = document.getElementById('forgotEmail').value;
+    const errorDiv = document.getElementById('forgotError');
+    const successDiv = document.getElementById('forgotSuccess');
+
+    errorDiv.classList.add('hidden');
+    successDiv.classList.add('hidden');
+
+    const result = await forgotPassword(email);
+
+    if (result.success) {
+        successDiv.textContent = result.data.message || 'Если такой email существует, письмо отправлено.';
+        successDiv.classList.remove('hidden');
+        document.getElementById('forgotPasswordForm').reset();
+    } else {
+        errorDiv.textContent = result.error || 'Ошибка отправки запроса';
+        errorDiv.classList.remove('hidden');
+    }
+}
+
+// ⭐ ОБРАБОТЧИК: Установка нового пароля
+async function handleResetPassword(e) {
+    e.preventDefault();
+    const newPassword = document.getElementById('resetNewPassword').value;
+    const confirmPassword = document.getElementById('resetConfirmPassword').value;
+    const errorDiv = document.getElementById('resetError');
+    const successDiv = document.getElementById('resetSuccess');
+
+    errorDiv.classList.add('hidden');
+    successDiv.classList.add('hidden');
+
+    if (newPassword !== confirmPassword) {
+        errorDiv.textContent = 'Пароли не совпадают';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+    if (newPassword.length < 6) {
+        errorDiv.textContent = 'Пароль должен содержать минимум 6 символов';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+
+    const result = await resetPassword(state.resetToken, newPassword);
+
+    if (result.success) {
+        successDiv.textContent = result.data.message || 'Пароль успешно изменён!';
+        successDiv.classList.remove('hidden');
+        document.getElementById('resetPasswordForm').reset();
+        setTimeout(() => navigate('login'), 2000); // Через 2 секунды перекидываем на вход
+    } else {
+        errorDiv.textContent = result.error || 'Ошибка сброса пароля';
+        errorDiv.classList.remove('hidden');
+    }
 }
 
 function logout() {
     fetch('/api/logout', { method: 'POST' }).catch(() => {});
     cleanupRecording();
     
-    // Очищаем старый кэш из localStorage на всякий случай
     if (state.userId) {
         localStorage.removeItem('progress_' + state.userId);
         localStorage.removeItem('achievements_' + state.userId);
@@ -1441,7 +1694,7 @@ function logout() {
 
     state.isAuthenticated = false; state.currentUser = null; state.userId = null; state.isRecording = false; state.isTranscribing = false;
     state.homeState = { miniQuiz: { questions: [], answers: [], currentIdx: 0, score: 0, isComplete: false }, searchQuery: '' };
-    state.userProgress = { topicScores: {}, activity: [], answers: [], streak: 0, lastActiveDate: null, totalInterviews: 0, totalQuestions: 0, averageScore: 0, totalTime: 0, xp: 0, rank: 'Script Kiddie', dailyQuizDone: false, lastQuizDate: null };
+    state.userProgress = { topicScores: {}, activity: [], answers: [], streak: 0, lastActiveDate: null, totalInterviews: 0, totalQuestions: 0, averageScore: 0, totalTime: 0, xp: 0, rank: 'Script Kiddie', dailyQuizDone: false, lastQuizDate: null, masteredQuestions: [] };
     state.leaderboard = [];
     state.resultsFilter = 'all';
     state.subQuizState.isOpen = false;
@@ -1457,6 +1710,8 @@ function renderApp() {
     switch (state.currentPage) {
         case 'login': pageContent = renderLoginPage(); break;
         case 'register': pageContent = renderRegisterPage(); break;
+        case 'forgot-password': pageContent = renderForgotPasswordPage(); break; // ⭐ НОВАЯ СТРАНИЦА
+        case 'reset-password': pageContent = renderResetPasswordPage(); break; // ⭐ НОВАЯ СТРАНИЦА
         case 'home': pageContent = renderHomePage(); break;
         case 'topics': pageContent = renderTopicsPage(); break;
         case 'select-questions': pageContent = renderQuestionSelectionPage(); break;
@@ -1469,8 +1724,25 @@ function renderApp() {
     app.innerHTML = renderHeader() + pageContent + renderSubQuizModal() + '<div id="toast-container" class="toast-container"></div>';
 
     if (previousToasts) document.getElementById('toast-container').replaceWith(previousToasts);
+    
     const form = document.getElementById(state.currentPage === 'login' ? 'loginForm' : state.currentPage === 'register' ? 'registerForm' : '');
     if (form) form.addEventListener('submit', state.currentPage === 'login' ? handleLogin : handleRegister);
+    
+    if (state.currentPage === 'profile') {
+        const passForm = document.getElementById('changePasswordForm');
+        if (passForm) passForm.addEventListener('submit', handleChangePassword);
+    }
+
+    if (state.currentPage === 'forgot-password') {
+        const forgotForm = document.getElementById('forgotPasswordForm');
+        if (forgotForm) forgotForm.addEventListener('submit', handleForgotPassword);
+    }
+    
+    if (state.currentPage === 'reset-password') {
+        const resetForm = document.getElementById('resetPasswordForm');
+        if (resetForm) resetForm.addEventListener('submit', handleResetPassword);
+    }
+
     if (state.currentPage === 'home' && state.homeState.searchQuery) updateSearchResults(state.homeState.searchQuery);
     if (state.currentPage === 'results') {
         setTimeout(() => {
@@ -1510,17 +1782,15 @@ async function checkAuth() {
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
 window.onload = async function() {
-    // 1. Проверяем сессию на сервере
     await checkAuth();
 
-    // 2. Обработка кнопок "Назад/Вперед" в браузере
     window.onpopstate = function(event) {
         if (event.state) {
             cleanupRecording(); state.isRecording = false; state.isTranscribing = false;
             state.subQuizState.isOpen = false;
             state.currentFeedback = null; resetRecordingState(); state.currentQuestion = 0; state.timeLeft = 240; state.results = [];
             state.currentPage = event.state.page; state.currentTopic = event.state.topicId || null;
-            if (!state.isAuthenticated && !['login', 'register'].includes(state.currentPage)) { state.currentPage = 'login'; state.currentTopic = null; }
+            if (!state.isAuthenticated && !['login', 'register', 'forgot-password', 'reset-password'].includes(state.currentPage)) { state.currentPage = 'login'; state.currentTopic = null; }
             if (['interview', 'select-questions'].includes(state.currentPage) && !questions[state.currentTopic]) state.currentPage = 'topics';
             if (state.currentTopic && questions[state.currentTopic]) {
                 if (state.currentPage === 'select-questions') { state.currentTopicQuestions = getAllTopicQuestions(state.currentTopic); state.selectedQuestionIndices = []; state.selectedDifficulty = 'all'; }
@@ -1530,19 +1800,24 @@ window.onload = async function() {
         }
     };
 
-    // 3. Восстановление страницы из хэша (если пользователь обновил страницу)
     const hash = window.location.hash.substring(1);
     const hashParts = hash.split('/');
-    const page = hashParts[0]; const topic = hashParts[1];
+    const page = hashParts[0]; const param = hashParts[1];
     
-    if (page === 'register') navigate('register');
+    // ⭐ Обработка ссылки сброса пароля (из письма)
+    if (page === 'reset-password' && param) {
+        state.resetToken = param;
+        navigate('reset-password');
+    }
+    else if (page === 'forgot-password') navigate('forgot-password');
+    else if (page === 'register') navigate('register');
     else if (page === 'home') navigate(state.isAuthenticated ? 'home' : 'login');
     else if (page === 'topics') navigate(state.isAuthenticated ? 'topics' : 'login');
-    else if (page === 'select-questions' && topic && state.isAuthenticated) openQuestionSelection(topic);
+    else if (page === 'select-questions' && param && state.isAuthenticated) openQuestionSelection(param);
     else if (page === 'results') navigate(state.isAuthenticated ? 'results' : 'login');
     else if (page === 'profile') navigate(state.isAuthenticated ? 'profile' : 'login');
-    else if (page === 'interview' && topic && state.isAuthenticated) startInterview(topic);
-    else navigate(state.isAuthenticated ? 'home' : 'login'); // По умолчанию на главную или логин
+    else if (page === 'interview' && param && state.isAuthenticated) startInterview(param);
+    else navigate(state.isAuthenticated ? 'home' : 'login');
 };
 
 // ============ ЭКСПОРТ ============
