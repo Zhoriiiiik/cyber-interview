@@ -9,18 +9,23 @@ const axios = require('axios');
 const FormData = require('form-data');
 const fs = require('fs');
 const OpenAI = require('openai');
-const nodemailer = require('nodemailer'); // ⭐ ДОБАВЛЕНО
+const nodemailer = require('nodemailer');
 
 // ========== ИМПОРТ ПРОМТОВ И ЛЕКЦИЙ ==========
 const { EVALUATE_SYSTEM_PROMPT, getExamPrompt } = require('./prompts');
 const examTheory = require('./exam-theory');
 
+// ========== ХЕЛПЕРЫ ВАЛИДАЦИИ ==========
+// ⭐ Простая проверка формата email (без фанатизма, только базовая структура)
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const normalizeEmail = (s) => String(s || '').trim().toLowerCase();
+
 // ========== НАСТРОЙКА ПОЧТЫ (GMAIL SMTP) ==========
 const mailTransporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: 'viktoriiazhorova.24@gmail.com', // ⚠️ Твой Gmail
-        pass: process.env.GMAIL_APP_PASSWORD  // ⚠️ Пароль из настроек Render
+        user: 'viktoriiazhorova.24@gmail.com',
+        pass: process.env.GMAIL_APP_PASSWORD
     }
 });
 
@@ -218,8 +223,11 @@ app.post('/api/forgot-password', rateLimit('forgot', 5, 600000), async (req, res
     if (typeof email !== 'string' || !email.trim()) {
         return res.status(400).json({ error: 'Email обязателен' });
     }
+    // ⭐ Нормализуем email (trim + lowercase)
+    const cleanEmail = normalizeEmail(email);
 
-    db.get('SELECT id, username FROM users WHERE email = ?', [email], async (err, user) => {
+    // ⭐ LOWER(email) — поиск без учёта регистра
+    db.get('SELECT id, username FROM users WHERE LOWER(email) = ?', [cleanEmail], async (err, user) => {
         if (err) return res.status(500).json({ error: 'Ошибка сервера' });
 
         // Всегда возвращаем 200, даже если email не найден (защита от перебора)
@@ -242,7 +250,7 @@ app.post('/api/forgot-password', rateLimit('forgot', 5, 600000), async (req, res
                 try {
                     await mailTransporter.sendMail({
                         from: '"CyberInterview AI" <viktoriiazhorova.24@gmail.com>',
-                        to: email,
+                        to: cleanEmail,
                         subject: 'Сброс пароля',
                         html: `
                             <h2>Сброс пароля</h2>
@@ -294,10 +302,10 @@ app.post('/api/reset-password', rateLimit('reset', 10, 600000), async (req, res)
 // ========== ОСТАЛЬНЫЕ МАРШРУТЫ ==========
 
 app.get('/api/health', (req, res) => {
-    res.json({ status: 'OK', version: '4.6.0', llm: GROQ_MODEL, whisper: GROQ_WHISPER_MODEL, examTheoryLoaded: Object.keys(examTheory).length });
+    res.json({ status: 'OK', version: '4.8.0', llm: GROQ_MODEL, whisper: GROQ_WHISPER_MODEL, examTheoryLoaded: Object.keys(examTheory).length });
 });
 
-// Регистрация (ТЕПЕРЬ С EMAIL)
+// Регистрация (email обязателен, валидируется, уникален)
 app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) => {
     const { username, email, password } = req.body || {};
 
@@ -309,21 +317,34 @@ app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) =>
     if (password.length < 6) {
         return res.status(400).json({ message: 'Пароль должен содержать минимум 6 символов' });
     }
+    // ⭐ Валидация email на сервере + нормализация
+    const cleanEmail = normalizeEmail(email);
+    if (!EMAIL_RE.test(cleanEmail)) {
+        return res.status(400).json({ message: 'Некорректный email' });
+    }
 
     try {
         const hashedPassword = await bcrypt.hash(password, saltRounds);
         db.run(
             'INSERT INTO users (username, email, password) VALUES (?, ?, ?)',
-            [username, email, hashedPassword],
+            [username.trim(), cleanEmail, hashedPassword],
             function (err) {
                 if (err) {
-                    if (err.message.includes('UNIQUE constraint failed')) {
+                    const msg = String(err.message || '');
+                    // ⭐ Разделяем ошибки username и email
+                    if (msg.includes('users.email') || msg.includes('idx_users_email_unique')) {
+                        return res.status(400).json({ message: 'Этот email уже зарегистрирован' });
+                    }
+                    if (msg.includes('users.username')) {
                         return res.status(400).json({ message: 'Пользователь с таким именем уже существует' });
+                    }
+                    if (msg.includes('UNIQUE constraint failed')) {
+                        return res.status(400).json({ message: 'Пользователь с такими данными уже существует' });
                     }
                     console.error('Ошибка при регистрации:', err);
                     return res.status(500).json({ message: 'Ошибка при регистрации пользователя' });
                 }
-                res.status(201).json({ message: 'Пользователь успешно зарегистрирован', userId: this.lastID, username });
+                res.status(201).json({ message: 'Пользователь успешно зарегистрирован', userId: this.lastID, username: username.trim() });
             }
         );
     } catch (error) {
@@ -331,7 +352,7 @@ app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) =>
     }
 });
 
-// Вход
+// Вход (по username ИЛИ email)
 app.post('/api/login', rateLimit('login', 15, 900000), async (req, res) => {
     const { username, password } = req.body || {};
 
@@ -340,28 +361,37 @@ app.post('/api/login', rateLimit('login', 15, 900000), async (req, res) => {
     }
 
     try {
-        db.get('SELECT * FROM users WHERE username = ?', [username], async (err, row) => {
-            if (err) return res.status(500).json({ message: 'Внутренняя ошибка сервера' });
-            if (!row) return res.status(401).json({ message: 'Неверное имя пользователя или пароль' });
-            
-            let passwordMatch;
-            try { passwordMatch = await bcrypt.compare(password, row.password); } catch (err) { return res.status(500).json({ message: 'Ошибка проверки пароля' }); }
-            if (!passwordMatch) return res.status(401).json({ message: 'Неверное имя пользователя или пароль' });
-            
-            const oldToken = tokenOf(req);
-            if (oldToken) db.run('DELETE FROM sessions WHERE token = ?', [oldToken]);
-            
-            const token = crypto.randomBytes(32).toString('hex');
-            
-            db.run('INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)', 
-                [token, row.id, Date.now() + SESSION_MS], 
-                (insertErr) => {
-                    if (insertErr) return res.status(500).json({ message: 'Ошибка сохранения сессии' });
-                    res.set('Set-Cookie', `cyber_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secureCookie}`);
-                    res.json({ message: 'Вход выполнен успешно', userId: row.id, username: row.username, registrationDate: row.registration_date });
-                }
-            );
-        });
+        const identifier = String(username).trim();
+        const identifierLower = identifier.toLowerCase();
+
+        // ⭐ Один запрос: username совпал ИЛИ email совпал (без учёта регистра)
+        db.get(
+            'SELECT * FROM users WHERE username = ? OR LOWER(email) = ? LIMIT 1',
+            [identifier, identifierLower],
+            async (err, row) => {
+                if (err) return res.status(500).json({ message: 'Внутренняя ошибка сервера' });
+                if (!row) return res.status(401).json({ message: 'Неверное имя пользователя/email или пароль' });
+
+                let passwordMatch;
+                try { passwordMatch = await bcrypt.compare(password, row.password); }
+                catch (e) { return res.status(500).json({ message: 'Ошибка проверки пароля' }); }
+                if (!passwordMatch) return res.status(401).json({ message: 'Неверное имя пользователя/email или пароль' });
+
+                const oldToken = tokenOf(req);
+                if (oldToken) db.run('DELETE FROM sessions WHERE token = ?', [oldToken]);
+
+                const token = crypto.randomBytes(32).toString('hex');
+
+                db.run('INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)',
+                    [token, row.id, Date.now() + SESSION_MS],
+                    (insertErr) => {
+                        if (insertErr) return res.status(500).json({ message: 'Ошибка сохранения сессии' });
+                        res.set('Set-Cookie', `cyber_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secureCookie}`);
+                        res.json({ message: 'Вход выполнен успешно', userId: row.id, username: row.username, registrationDate: row.registration_date });
+                    }
+                );
+            }
+        );
     } catch (error) {
         res.status(500).json({ message: 'Внутренняя ошибка сервера' });
     }
@@ -432,7 +462,7 @@ app.get('/api/progress', requireAuth, (req, res) => {
 
 app.post('/api/progress', requireAuth, (req, res) => {
     const data = JSON.stringify(req.body);
-    db.run('INSERT INTO user_progress (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data', 
+    db.run('INSERT INTO user_progress (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data',
     [req.userId, data], (err) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ success: true });
@@ -448,7 +478,7 @@ app.get('/api/achievements', requireAuth, (req, res) => {
 
 app.post('/api/achievements', requireAuth, (req, res) => {
     const data = JSON.stringify(req.body);
-    db.run('INSERT INTO user_achievements (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data', 
+    db.run('INSERT INTO user_achievements (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data',
     [req.userId, data], (err) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ success: true });
@@ -485,7 +515,7 @@ app.use((err, req, res, next) => {
 // Запуск
 app.listen(port, '0.0.0.0', () => {
     console.log(`╔═══════════════════════════════════════════════╗`);
-    console.log(`║    🚀 CyberInterview AI Server v4.7.0        ║`);
+    console.log(`║    🚀 CyberInterview AI Server v4.8.0        ║`);
     console.log(`║    📍 http://localhost:${port}                ║`);
     console.log(`║    🕒 ${new Date().toLocaleTimeString('ru-RU')}                  ║`);
     console.log(`╚═══════════════════════════════════════════════╝`);

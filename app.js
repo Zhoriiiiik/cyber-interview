@@ -538,9 +538,9 @@ function renderLoginPage() {
                     <form id="loginForm" class="space-y-5">
                         <div id="loginError" class="hidden bg-rose-50 border border-rose-200 text-rose-500 p-3 rounded-lg text-sm"></div>
                         <div class="space-y-2">
-                            <label class="block text-sm font-medium text-ink">Имя пользователя</label>
+                            <label class="block text-sm font-medium text-ink">Имя пользователя или Email</label>
                             <div class="relative">
-                                <input type="text" id="loginUsername" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 focus:ring-2 focus:ring-sage-200 outline-none transition text-ink placeholder-mute" placeholder="username" required />
+                                <input type="text" id="loginUsername" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 focus:ring-2 focus:ring-sage-200 outline-none transition text-ink placeholder-mute" placeholder="username или you@example.com" autocomplete="username" required />
                                 <i class="fas fa-user absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -550,7 +550,7 @@ function renderLoginPage() {
                                 <a href="#" onclick="navigate('forgot-password')" class="text-xs text-sage-600 hover:underline">Забыли пароль?</a>
                             </div>
                             <div class="relative">
-                                <input type="password" id="loginPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 focus:ring-2 focus:ring-sage-200 outline-none transition text-ink placeholder-mute" placeholder="••••••••" required />
+                                <input type="password" id="loginPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 focus:ring-2 focus:ring-sage-200 outline-none transition text-ink placeholder-mute" placeholder="••••••••" autocomplete="current-password" required />
                                 <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -580,28 +580,29 @@ function renderRegisterPage() {
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Имя пользователя</label>
                             <div class="relative">
-                                <input type="text" id="registerUsername" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="username" required />
+                                <input type="text" id="registerUsername" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="username" autocomplete="username" required />
                                 <i class="fas fa-user-tag absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Email</label>
                             <div class="relative">
-                                <input type="email" id="registerEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="you@example.com" required />
+                                <input type="email" id="registerEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="you@example.com" autocomplete="email" required />
                                 <i class="fas fa-envelope absolute left-3 top-3.5 text-mute"></i>
                             </div>
+                            <p class="text-xs text-mute">На этот адрес придёт ссылка для восстановления пароля.</p>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Пароль</label>
                             <div class="relative">
-                                <input type="password" id="registerPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="минимум 6 символов" required />
+                                <input type="password" id="registerPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="минимум 6 символов" autocomplete="new-password" required />
                                 <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Подтверждение пароля</label>
                             <div class="relative">
-                                <input type="password" id="registerConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="повторите пароль" required />
+                                <input type="password" id="registerConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-lavender-400 focus:ring-2 focus:ring-lavender-200 outline-none transition text-ink placeholder-mute" placeholder="повторите пароль" autocomplete="new-password" required />
                                 <i class="fas fa-redo absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -633,7 +634,7 @@ function renderForgotPasswordPage() {
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Email</label>
                             <div class="relative">
-                                <input type="email" id="forgotEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="you@example.com" required />
+                                <input type="email" id="forgotEmail" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="you@example.com" autocomplete="email" required />
                                 <i class="fas fa-envelope absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -665,14 +666,14 @@ function renderResetPasswordPage() {
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Новый пароль</label>
                             <div class="relative">
-                                <input type="password" id="resetNewPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="минимум 6 символов" required />
+                                <input type="password" id="resetNewPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="минимум 6 символов" autocomplete="new-password" required />
                                 <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Подтвердите пароль</label>
                             <div class="relative">
-                                <input type="password" id="resetConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="повторите пароль" required />
+                                <input type="password" id="resetConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" placeholder="повторите пароль" autocomplete="new-password" required />
                                 <i class="fas fa-redo absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -1282,11 +1283,11 @@ function renderProfilePage() {
                         
                         <div class="space-y-1">
                             <label class="block text-sm font-medium text-ink">Текущий пароль</label>
-                            <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" required />
+                            <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" autocomplete="current-password" required />
                         </div>
                         <div class="space-y-1">
                             <label class="block text-sm font-medium text-ink">Новый пароль</label>
-                            <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" required />
+                            <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-cream-300 rounded-lg focus:border-sage-400 outline-none transition text-ink" autocomplete="new-password" required />
                         </div>
                         <button type="submit" class="w-full py-2 bg-sage-400 text-white rounded-lg hover:bg-sage-500 transition-colors font-medium">Обновить пароль</button>
                     </form>
@@ -1593,7 +1594,9 @@ function navigate(page, topicId = null) {
 
 async function handleLogin(e) {
     e.preventDefault();
-    const result = await login(document.getElementById('loginUsername').value, document.getElementById('loginPassword').value);
+    // ⭐ Обрезаем пробелы — пользователь может ввести username ИЛИ email
+    const identifier = document.getElementById('loginUsername').value.trim();
+    const result = await login(identifier, document.getElementById('loginPassword').value);
     const errorDiv = document.getElementById('loginError');
     if (result.success) {
         state.isAuthenticated = true; state.currentUser = result.data.username; state.userId = result.data.userId;
@@ -1612,16 +1615,34 @@ async function handleLogin(e) {
 
 async function handleRegister(e) {
     e.preventDefault();
-    const username = document.getElementById('registerUsername').value;
-    const email = document.getElementById('registerEmail').value;
+    const username = document.getElementById('registerUsername').value.trim();
+    const emailRaw = document.getElementById('registerEmail').value.trim();
     const password = document.getElementById('registerPassword').value;
     const confirmPassword = document.getElementById('registerConfirmPassword').value;
     const errorDiv = document.getElementById('registerError');
-    
-    if (password !== confirmPassword) { errorDiv.textContent = 'Пароли не совпадают'; errorDiv.classList.remove('hidden'); return; }
-    if (password.length < 6) { errorDiv.textContent = 'Пароль должен содержать минимум 6 символов'; errorDiv.classList.remove('hidden'); return; }
-    
-    const result = await register(username, email, password);
+
+    errorDiv.classList.add('hidden');
+
+    // ⭐ Клиентская валидация email (сервер тоже проверяет)
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(emailRaw)) {
+        errorDiv.textContent = 'Введите корректный email';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+    if (password !== confirmPassword) {
+        errorDiv.textContent = 'Пароли не совпадают';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+    if (password.length < 6) {
+        errorDiv.textContent = 'Пароль должен содержать минимум 6 символов';
+        errorDiv.classList.remove('hidden');
+        return;
+    }
+
+    // ⭐ Отправляем email в нижнем регистре (сервер тоже нормализует, это подстраховка)
+    const result = await register(username, emailRaw.toLowerCase(), password);
     if (result.success) { alert('Регистрация успешна! Теперь войдите в систему.'); navigate('login'); }
     else { errorDiv.textContent = result.error || 'Ошибка регистрации'; errorDiv.classList.remove('hidden'); }
 }
@@ -1629,7 +1650,8 @@ async function handleRegister(e) {
 // ⭐ ОБРАБОТЧИК: Запрос на сброс пароля
 async function handleForgotPassword(e) {
     e.preventDefault();
-    const email = document.getElementById('forgotEmail').value;
+    // ⭐ Нормализуем email — сервер ищет без учёта регистра
+    const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
     const errorDiv = document.getElementById('forgotError');
     const successDiv = document.getElementById('forgotSuccess');
 
@@ -1822,24 +1844,3 @@ window.onload = async function() {
 
 // ============ ЭКСПОРТ ============
 window.navigate = navigate;
-window.startInterview = startInterview;
-window.openQuestionSelection = openQuestionSelection;
-window.startSelectedInterview = startSelectedInterview;
-window.toggleQuestionSelection = toggleQuestionSelection;
-window.toggleSelectAll = toggleSelectAll;
-window.startRandomInterview = startRandomInterview;
-window.toggleRecording = toggleRecording;
-window.nextQuestion = nextQuestion;
-window.logout = logout;
-window.startSingleQuestion = startSingleQuestion;
-window.restartMiniQuiz = restartMiniQuiz;
-window.answerMiniQuiz = answerMiniQuiz;
-window.handleSearchInput = handleSearchInput;
-window.setResultsFilter = setResultsFilter;
-window.setDifficultyFilter = setDifficultyFilter;
-window.openSubQuiz = openSubQuiz;
-window.closeSubQuiz = closeSubQuiz;
-window.answerSubQuiz = answerSubQuiz;
-window.startInterviewFromQuiz = startInterviewFromQuiz;
-window.openSubQuizByIndex = openSubQuizByIndex;
-window.openSubtopicQuiz = openSubtopicQuiz;

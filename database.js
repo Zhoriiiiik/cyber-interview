@@ -27,7 +27,7 @@ const db = createClient({
         try {
             await db.execute(`ALTER TABLE users ADD COLUMN xp INTEGER DEFAULT 0`);
         } catch (e) {}
-        
+
         try {
             await db.execute(`ALTER TABLE users ADD COLUMN email TEXT`);
             console.log('✅ Колонка email добавлена в таблицу users.');
@@ -60,7 +60,7 @@ const db = createClient({
             )
         `);
 
-        // 5. ⭐ НОВАЯ ТАБЛИЦА: Токены для сброса пароля
+        // 5. ⭐ Таблица токенов для сброса пароля
         await db.execute(`
             CREATE TABLE IF NOT EXISTS password_resets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,6 +70,19 @@ const db = createClient({
                 used INTEGER DEFAULT 0
             )
         `);
+
+        // 6. ⭐ УНИКАЛЬНЫЙ ИНДЕКС НА EMAIL (без учёта регистра)
+        //    Гарантирует: один email = один аккаунт.
+        //    WHERE email IS NOT NULL — старые пользователи без email не мешают.
+        try {
+            await db.execute(`
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+                ON users(LOWER(email)) WHERE email IS NOT NULL
+            `);
+            console.log('✅ Уникальный индекс на email установлен.');
+        } catch (e) {
+            console.warn('⚠️ Не удалось создать уникальный индекс на email (возможно, в БД уже есть дубликаты):', e.message);
+        }
 
         console.log('✅ База данных Turso подключена. Все таблицы готовы.');
     } catch (e) {
@@ -82,9 +95,9 @@ module.exports = {
     run: (sql, params, callback) => {
         db.execute({ sql, args: params || [] })
             .then(result => {
-                if (callback) callback.call({ 
-                    lastID: Number(result.lastInsertRowid), 
-                    changes: result.rowsAffected 
+                if (callback) callback.call({
+                    lastID: Number(result.lastInsertRowid),
+                    changes: result.rowsAffected
                 }, null);
             })
             .catch(err => {
